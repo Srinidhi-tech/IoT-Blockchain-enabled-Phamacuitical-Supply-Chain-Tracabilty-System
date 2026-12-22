@@ -17,18 +17,21 @@ import java.util.concurrent.TimeUnit;
 /**
  * Enterprise Blockchain Notarization Engine with automatic EVM Standby Fallback.
  * Computes deterministic Keccak-256 cryptographic hashes for every telemetry event
- * and provides seamless offline fallback when external EVM RPC nodes are unavailable.
+ * and operates cleanly offline when no hosted BLOCKCHAIN_RPC_URL is configured.
  */
 @Service
 public class BlockchainNotarizationService {
 
     private static final Logger log = LoggerFactory.getLogger(BlockchainNotarizationService.class);
 
+    public static final String STATUS_ON_CHAIN = "ON_CHAIN";
+    public static final String STATUS_STANDBY = "EVM_STANDBY_OFFLINE";
+
     private final PharmaTraceProperties properties;
     private Web3j web3j;
     private boolean evmConnected = false;
-    private String evmClientVersion = "EVM Standby Mode";
-    private String standbyReason = "Initial initialization";
+    private String evmClientVersion = "EVM Standby Mode (Offline Keccak-256 Notarization)";
+    private String standbyReason = "No BLOCKCHAIN_RPC_URL configured — deterministic Keccak-256 hashes sealed locally";
 
     public BlockchainNotarizationService(PharmaTraceProperties properties) {
         this.properties = properties;
@@ -41,10 +44,20 @@ public class BlockchainNotarizationService {
 
     /**
      * Checks whether the configured EVM RPC node is accessible.
-     * If unreachable, cleanly falls back to EVM Standby Mode without interrupting system operations.
+     * If blank or unreachable, cleanly operates in EVM Standby Mode without interrupting system operations
+     * or attempting any localhost connections in hosted deployments.
      */
     public synchronized boolean checkEvmConnection() {
         String rpcUrl = properties.getBlockchain().getRpcUrl();
+        if (rpcUrl == null || rpcUrl.trim().isEmpty()) {
+            this.evmConnected = false;
+            this.evmClientVersion = "EVM Standby Mode (Offline Keccak-256 Notarization)";
+            this.standbyReason = "No BLOCKCHAIN_RPC_URL configured — deterministic Keccak-256 hashes sealed locally";
+            log.info("Blockchain Engine running in EVM Standby Mode (no BLOCKCHAIN_RPC_URL configured).");
+            return false;
+        }
+
+        rpcUrl = rpcUrl.trim();
         try {
             if (web3j != null) {
                 try {
@@ -62,12 +75,13 @@ public class BlockchainNotarizationService {
             Web3ClientVersion clientVersion = web3j.web3ClientVersion().send();
             this.evmClientVersion = clientVersion.getWeb3ClientVersion();
             this.evmConnected = true;
+            this.standbyReason = "Connected to EVM RPC node";
             log.info("EVM Node Connected successfully at {}: {}", rpcUrl, evmClientVersion);
             return true;
         } catch (Exception ex) {
             this.evmConnected = false;
             this.evmClientVersion = "EVM Standby Mode (Offline Keccak-256 Notarization)";
-            this.standbyReason = "RPC endpoint " + rpcUrl + " offline: " + ex.getMessage();
+            this.standbyReason = "RPC endpoint " + rpcUrl + " unreachable: " + ex.getMessage();
             log.info("Blockchain Engine active in EVM Standby Mode (RPC offline: {}). Deterministic Keccak-256 hashes generated locally.", rpcUrl);
             return false;
         }
@@ -75,7 +89,6 @@ public class BlockchainNotarizationService {
 
     /**
      * Generates a Keccak-256 cryptographic hash (txHash) for a cold-chain telemetry record.
-     * This hash seals the custody transition, temperature, humidity, batch ID, and timestamp into an immutable proof.
      */
     public String generateTelemetryTxHash(String batchId, String rfidUid, Double temperature,
                                          Double humidity, String locationName, String status,
@@ -91,7 +104,6 @@ public class BlockchainNotarizationService {
         );
 
         try {
-            // Compute Keccak-256 (SHA3) hash via Web3j crypto
             byte[] hashBytes = Hash.sha3(canonicalPayload.getBytes(StandardCharsets.UTF_8));
             return bytesToHex(hashBytes);
         } catch (Exception e) {
@@ -115,7 +127,6 @@ public class BlockchainNotarizationService {
             byte[] hash = digest.digest(input.getBytes(StandardCharsets.UTF_8));
             return bytesToHex(hash);
         } catch (Exception ex) {
-            // Fallback SHA-256 represented in 0x hex
             try {
                 java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
                 byte[] hash = md.digest(input.getBytes(StandardCharsets.UTF_8));
@@ -128,6 +139,10 @@ public class BlockchainNotarizationService {
 
     public boolean isEvmConnected() {
         return evmConnected;
+    }
+
+    public String getLedgerStatus() {
+        return evmConnected ? STATUS_ON_CHAIN : STATUS_STANDBY;
     }
 
     public String getEvmClientVersion() {

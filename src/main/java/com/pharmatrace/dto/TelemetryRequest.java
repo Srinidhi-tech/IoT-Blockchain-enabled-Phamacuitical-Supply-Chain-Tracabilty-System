@@ -20,6 +20,12 @@ public class TelemetryRequest {
     private Double latitude;
     private Double longitude;
 
+    /**
+     * Optional ISO-8601 timestamp (with or without offset, e.g. "2026-12-22T17:00:00Z")
+     * or epoch milliseconds string. Defaults to server time when omitted.
+     */
+    private String timestamp;
+
     public TelemetryRequest() {
     }
 
@@ -85,5 +91,13 @@ public class TelemetryRequest {
 
     public void setLongitude(Double longitude) {
         this.longitude = longitude;
+    }
+
+    public String getTimestamp() {
+        return timestamp;
+    }
+
+    public void setTimestamp(String timestamp) {
+        this.timestamp = timestamp;
     }
 }

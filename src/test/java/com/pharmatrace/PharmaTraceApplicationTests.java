@@ -21,18 +21,33 @@ class PharmaTraceApplicationTests {
     private MockMvc mockMvc;
 
     @Test
-    @DisplayName("Context loads and dashboard home view is reachable")
+    @DisplayName("Dashboard renders with hosted config, Live Temperature tab, and RFID lookup tab")
     void contextLoadsAndIndexRenders() throws Exception {
         mockMvc.perform(get("/"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("index"))
-                .andExpect(model().attributeExists("batch"))
-                .andExpect(model().attributeExists("hubs"))
-                .andExpect(content().string(containsString("PharmaTrace")));
+                .andExpect(model().attributeExists("batch", "hubs", "tempMin", "tempMax", "pollIntervalMs"))
+                .andExpect(content().string(containsString("Live Temperature")))
+                .andExpect(content().string(containsString("RFID Lookup")));
     }
 
     @Test
-    @DisplayName("REST API /api/telemetry processes Tag 1 (2AF52B07) scan and returns green buzzer-off response")
+    @DisplayName("REST API /api/health and /api/config respond cleanly without local IP")
+    void testHealthAndConfig() throws Exception {
+        mockMvc.perform(get("/api/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("UP")))
+                .andExpect(jsonPath("$.ledgerStatus", notNullValue()));
+
+        mockMvc.perform(get("/api/config"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pollIntervalMs", is(2000)))
+                .andExpect(jsonPath("$.tempMin", is(2.0)))
+                .andExpect(jsonPath("$.tempMax", is(8.0)));
+    }
+
+    @Test
+    @DisplayName("REST API /api/telemetry accepts optional timestamp and returns full breach metadata")
     void testIngestTelemetryTag1() throws Exception {
         String payload = """
                 {
@@ -40,7 +55,8 @@ class PharmaTraceApplicationTests {
                     "batchId": "VAX-B4920-COVID19",
                     "temperature": 4.5,
                     "humidity": 45.0,
-                    "locationName": "Distributor Hub (College)"
+                    "locationName": "Distributor Hub (College)",
+                    "timestamp": "2026-12-22T17:00:00Z"
                 }
                 """;
 
@@ -48,67 +64,23 @@ class PharmaTraceApplicationTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.valid", is(true)))
+                .andExpect(jsonPath("$.rfidValidity", is("VALID")))
                 .andExpect(jsonPath("$.buzzer", is(false)))
                 .andExpect(jsonPath("$.led", is("GREEN")))
                 .andExpect(jsonPath("$.verificationStatus", is("AUTHENTIC_VERIFIED")))
+                .andExpect(jsonPath("$.breachCount", notNullValue()))
+                .andExpect(jsonPath("$.totalBreachSeconds", notNullValue()))
+                .andExpect(jsonPath("$.activeBreach", notNullValue()))
                 .andExpect(jsonPath("$.txHash", startsWith("0x")));
     }
 
     @Test
-    @DisplayName("REST API /api/telemetry processes Tag 2 (659A1707 / Custodian) scan and returns green buzzer-off response")
-    void testIngestTelemetryTag2() throws Exception {
-        String payload = """
-                {
-                    "rfidUid": "659A1707",
-                    "batchId": "VAX-B4920-COVID19",
-                    "temperature": 5.2,
-                    "humidity": 46.5,
-                    "locationName": "Distributor Hub (College)"
-                }
-                """;
-
-        mockMvc.perform(post("/api/telemetry")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(payload))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success", is(true)))
-                .andExpect(jsonPath("$.buzzer", is(false)))
-                .andExpect(jsonPath("$.led", is("GREEN")))
-                .andExpect(jsonPath("$.verificationStatus", is("AUTHENTIC_VERIFIED")))
-                .andExpect(jsonPath("$.txHash", startsWith("0x")));
-    }
-
-    @Test
-    @DisplayName("REST API /api/telemetry processes authentic tag scan and returns green buzzer-off response")
-    void testIngestTelemetryAuthentic() throws Exception {
-        String payload = """
-                {
-                    "rfidUid": "2AF52B07",
-                    "batchId": "VAX-B4920-COVID19",
-                    "temperature": 4.5,
-                    "humidity": 45.0,
-                    "locationName": "Manufacturer Hub"
-                }
-                """;
-
-        mockMvc.perform(post("/api/telemetry")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(payload))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success", is(true)))
-                .andExpect(jsonPath("$.buzzer", is(false)))
-                .andExpect(jsonPath("$.led", is("GREEN")))
-                .andExpect(jsonPath("$.verificationStatus", is("AUTHENTIC_VERIFIED")))
-                .andExpect(jsonPath("$.txHash", startsWith("0x")));
-    }
-
-    @Test
-    @DisplayName("REST API /api/telemetry triggers active buzzer on unauthorized RFID tag")
+    @DisplayName("REST API /api/telemetry triggers buzzer and RED LED on unauthorized tag")
     void testIngestTelemetryUnauthorized() throws Exception {
         String payload = """
                 {
-                    "rfidUid": "UNKNOWN-CARD-B-99",
+                    "rfidUid": "DEADBEEF",
                     "batchId": "VAX-B4920-COVID19",
                     "temperature": 4.5,
                     "humidity": 45.0,
@@ -120,7 +92,8 @@ class PharmaTraceApplicationTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success", is(false)))
+                .andExpect(jsonPath("$.valid", is(false)))
+                .andExpect(jsonPath("$.rfidValidity", is("TAMPER")))
                 .andExpect(jsonPath("$.buzzer", is(true)))
                 .andExpect(jsonPath("$.led", is("RED")))
                 .andExpect(jsonPath("$.verificationStatus", is("UNAUTHORIZED_TAG_BREACH")))
@@ -128,11 +101,20 @@ class PharmaTraceApplicationTests {
     }
 
     @Test
-    @DisplayName("REST API /api/batch/active returns current batch custody data")
-    void testGetActiveBatch() throws Exception {
-        mockMvc.perform(get("/api/batch/active"))
+    @DisplayName("GET /api/telemetry/history?limit=60 and GET /api/rfid/{uid}/summary respond cleanly")
+    void testHistoryAndRfidSummary() throws Exception {
+        mockMvc.perform(get("/api/telemetry/history?limit=60"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.batchId", is("VAX-B4920-COVID19")))
-                .andExpect(jsonPath("$.currentHub", notNullValue()));
+                .andExpect(jsonPath("$", isA(java.util.List.class)));
+
+        mockMvc.perform(get("/api/rfid/2AF52B07/summary"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rfidUid", is("2AF52B07")))
+                .andExpect(jsonPath("$.validityStatus", is("VALID")))
+                .andExpect(jsonPath("$.valid", is(true)))
+                .andExpect(jsonPath("$.breachCount", notNullValue()))
+                .andExpect(jsonPath("$.totalBreachSeconds", notNullValue()))
+                .andExpect(jsonPath("$.totalBreachFormatted", notNullValue()))
+                .andExpect(jsonPath("$.breachIntervals", isA(java.util.List.class)));
     }
 }

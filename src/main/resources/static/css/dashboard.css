@@ -879,3 +879,418 @@ body {
     overflow-x: auto;
     margin-top: 0.5rem;
 }
+
+/* ==========================================================================
+   Navigation Tabs & Status States (Live / Stale / Disconnected / Paused)
+   ========================================================================== */
+.view-tabs {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    background: #ffffff;
+    border: 1px solid var(--card-border);
+    border-radius: 8px;
+    padding: 0.35rem;
+    margin-bottom: 1.25rem;
+    box-shadow: var(--card-shadow);
+    flex-wrap: wrap;
+}
+
+.tab-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 0.55rem 1rem;
+    border-radius: 6px;
+    font-size: 0.83rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    transition: all 0.15s ease;
+}
+
+.tab-btn:hover {
+    background: #f1f5f9;
+    color: var(--text-primary);
+}
+
+.tab-btn.active {
+    background: #eff6ff;
+    color: #1d4ed8;
+    border-color: #bfdbfe;
+}
+
+.tab-panel {
+    display: none;
+}
+
+.tab-panel.active {
+    display: block;
+}
+
+.status-pill.stale {
+    background: #fffbeb;
+    color: #92400e;
+    border-color: #fde68a;
+}
+
+.status-pill.disconnected {
+    background: #fef2f2;
+    color: #991b1b;
+    border-color: #fecaca;
+}
+
+.status-pill.paused {
+    background: #f1f5f9;
+    color: #475569;
+    border-color: #cbd5e1;
+}
+
+.pulse-dot.amber {
+    background-color: var(--status-warning);
+    animation: none;
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
+}
+
+.pulse-dot.gray {
+    background-color: #94a3b8;
+    animation: none;
+    box-shadow: none;
+}
+
+/* ==========================================================================
+   Live Temperature View
+   ========================================================================== */
+.live-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-bottom: 1.25rem;
+    background: #ffffff;
+    border: 1px solid var(--card-border);
+    border-radius: 8px;
+    padding: 0.85rem 1.25rem;
+    box-shadow: var(--card-shadow);
+}
+
+.live-toolbar-left,
+.live-toolbar-right {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+}
+
+.live-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+}
+
+@media (max-width: 1200px) {
+    .live-kpi-grid {
+        grid-template-columns: repeat(3, 1fr);
+    }
+}
+
+@media (max-width: 680px) {
+    .live-kpi-grid {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+.kpi-metric {
+    font-size: 1.65rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+    line-height: 1.2;
+}
+
+.kpi-metric.ok {
+    color: #059669;
+}
+
+.kpi-metric.breach {
+    color: #dc2626;
+}
+
+.kpi-sub {
+    font-size: 0.74rem;
+    color: var(--text-muted);
+    margin-top: 0.25rem;
+}
+
+.chart-card {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 8px;
+    padding: 1.25rem;
+    box-shadow: var(--card-shadow);
+    margin-bottom: 1.25rem;
+}
+
+.chart-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 0.85rem;
+}
+
+.chart-legend {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    font-size: 0.74rem;
+    color: var(--text-secondary);
+}
+
+.legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.legend-swatch {
+    width: 12px;
+    height: 10px;
+    border-radius: 2px;
+    display: inline-block;
+}
+
+.chart-canvas-wrap {
+    position: relative;
+    width: 100%;
+    height: 290px;
+}
+
+#live-temp-chart {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: crosshair;
+}
+
+.chart-tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: #0f172a;
+    color: #f8fafc;
+    border-radius: 6px;
+    padding: 0.5rem 0.65rem;
+    font-size: 0.74rem;
+    line-height: 1.35;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.25);
+    display: none;
+    z-index: 20;
+    min-width: 165px;
+}
+
+.chart-empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    pointer-events: none;
+}
+
+/* ==========================================================================
+   RFID Lookup & Temperature Breach History View
+   ========================================================================== */
+.rfid-lookup-bar {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 8px;
+    padding: 1.25rem;
+    box-shadow: var(--card-shadow);
+    margin-bottom: 1.25rem;
+}
+
+.rfid-lookup-form {
+    display: flex;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.rfid-lookup-form input {
+    flex: 1;
+    min-width: 220px;
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+}
+
+.chip-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-top: 0.75rem;
+    font-size: 0.76rem;
+    color: var(--text-muted);
+}
+
+.rfid-chip {
+    background: #f1f5f9;
+    border: 1px solid var(--card-border);
+    border-radius: 9999px;
+    padding: 0.25rem 0.7rem;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.rfid-chip:hover {
+    background: #eff6ff;
+    border-color: #93c5fd;
+    color: #1d4ed8;
+}
+
+.validity-hero {
+    border-radius: 8px;
+    padding: 1.25rem 1.5rem;
+    border: 1px solid var(--card-border);
+    margin-bottom: 1.25rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+    background: #ffffff;
+}
+
+.validity-hero.valid {
+    background: #ecfdf5;
+    border-color: #a7f3d0;
+    color: #065f46;
+}
+
+.validity-hero.invalid {
+    background: #fffbeb;
+    border-color: #fde68a;
+    color: #92400e;
+}
+
+.validity-hero.tamper {
+    background: #fef2f2;
+    border-color: #fecaca;
+    color: #991b1b;
+    animation: alert-flash 1.5s infinite alternate;
+}
+
+.validity-badge-lg {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.45rem 1rem;
+    border-radius: 9999px;
+    font-size: 0.92rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    border: 2px solid currentColor;
+    background: rgba(255, 255, 255, 0.85);
+}
+
+.lookup-grid {
+    display: grid;
+    grid-template-columns: 1.1fr 1fr;
+    gap: 1.25rem;
+    margin-bottom: 1.25rem;
+}
+
+@media (max-width: 980px) {
+    .lookup-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.kv-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.75rem;
+}
+
+.kv-item {
+    background: #f8fafc;
+    border: 1px solid var(--card-border);
+    border-radius: 6px;
+    padding: 0.65rem 0.75rem;
+}
+
+.kv-label {
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    font-weight: 600;
+    margin-bottom: 0.2rem;
+}
+
+.kv-value {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    word-break: break-word;
+}
+
+.breach-kpi-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+}
+
+@media (max-width: 600px) {
+    .breach-kpi-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+.breach-stat-box {
+    background: #f8fafc;
+    border: 1px solid var(--card-border);
+    border-radius: 6px;
+    padding: 0.85rem;
+    text-align: center;
+}
+
+.breach-stat-box.alert {
+    background: #fef2f2;
+    border-color: #fecaca;
+}
+
+.uid-link-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #1d4ed8;
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-style: dotted;
+    text-underline-offset: 2px;
+}
+
+.uid-link-btn:hover {
+    color: #1e3a8a;
+    text-decoration-style: solid;
+}
+
+.scroll-table-wrap {
+    max-height: 320px;
+    overflow-y: auto;
+}

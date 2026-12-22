@@ -1,174 +1,113 @@
-# PharmaTrace Enterprise Platform
+# PharmaTrace Enterprise Cold-Chain Platform
 
-> **Production-Ready Spring Boot + Thymeleaf Pharmaceutical Cold-Chain Telemetry, Multi-Hub RFID Custody Validation & Blockchain Notarization Platform**
+> **Hosted Spring Boot + Thymeleaf + ESP32 Platform for 2-Second Live Temperature Monitoring, Threshold Buzzer Alerts, Strict RFID Authorization (`VALID` / `INVALID` / `TAMPER`), Breach Interval History, and Keccak-256 Ledger Notarization**
 
-PharmaTrace provides end-to-end hardware-to-software telemetry ingestion, multi-hub RFID custody validation, H2 database persistence, and an enterprise corporate light theme dashboard.
+No local Mac IP or LAN routing is required. The backend, dashboard, and ESP32 firmware all use a single hosted HTTPS base URL configured via environment variables.
 
 ---
 
-## 🏛️ Architecture Overview
+## Hosted Configuration (Environment Variables)
 
+See [`.env.example`](.env.example) for a complete template:
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `PORT` | `8080` | Server HTTP port (auto-injected by Render, Railway, Fly.io, Cloud Run) |
+| `SPRING_DATASOURCE_URL` | `jdbc:h2:file:./data/coldchaindb;...` | Persistent H2 database file or hosted JDBC URL |
+| `PHARMATRACE_API_BASE_URL` | *(empty = same-origin)* | Hosted HTTPS API base URL when dashboard is hosted separately |
+| `VITE_API_BASE_URL` | *(example in `.env.example`)* | For separate Vite/static frontend deployments |
+| `CORS_ALLOWED_ORIGINS` | `*` | Comma-separated origins/patterns (e.g. `https://pharmatrace.vercel.app`) |
+| `PHARMATRACE_AUTHORIZED_UIDS` | `2AF52B07,659A1707` | Strict whitelist of authorized RFID tag UIDs |
+| `PHARMATRACE_TAMPER_UIDS` | *(empty)* | Optional explicit tamper/blacklist UIDs |
+| `MIN_TEMP` / `MAX_TEMP` | `2.0` / `8.0` | Cold-chain threshold bounds (°C) |
+| `POLL_INTERVAL_MS` | `2000` | Live Temperature dashboard polling interval |
+| `TELEMETRY_STALE_SECONDS` | `8` | Age threshold for `LIVE` vs `STALE` status pill |
+| `BLOCKCHAIN_RPC_URL` | *(empty)* | Optional EVM RPC endpoint; blank uses offline Keccak-256 EVM Standby |
+| `H2_CONSOLE_ENABLED` | `true` | Set `false` on public production deployments |
+
+---
+
+## REST API Endpoints
+
+### `POST /api/telemetry`
+Accepts:
+```json
+{
+  "rfidUid": "2AF52B07",
+  "batchId": "VAX-B4920-COVID19",
+  "temperature": 4.5,
+  "humidity": 45.2,
+  "locationName": "Distributor Hub (College)",
+  "timestamp": "2026-12-22T17:00:00Z"
+}
 ```
-                      +---------------------------------------+
-                      |  IoT Hardware (ESP32 / Arduino / RPi) |
-                      |    - RFID Reader (RC522 / PN532)      |
-                      |    - DHT22 Temperature & Humidity     |
-                      |    - Actuators: Active Buzzer & LED   |
-                      +-------------------+-------------------+
-                                          |
-                                          | HTTP POST /api/telemetry
-                                          v
-+-----------------------------------------------------------------------------------+
-|                        PharmaTrace Spring Boot Platform                           |
-|                                                                                   |
-|  +-----------------------------------------------------------------------------+  |
-|  | TelemetryRestController: Ingestion endpoint & Actuator Command Dispatcher  |  |
-|  +-----------------------------------------------------------------------------+  |
-|                                          |                                        |
-|         +--------------------------------+-------------------------------+        |
-|         |                                |                               |        |
-|         v                                v                               v        |
-|  +---------------+             +-------------------+           +---------------+  |
-|  |  RFID Tag     |             | WHO Cold-Chain    |           | Web3j Engine  |  |
-|  |  Validation   |             | Threshold Check   |           | Keccak-256    |  |
-|  |  & Custody    |             | (2.0°C - 8.0°C)   |           | EVM Standby   |  |
-|  +---------------+             +-------------------+           +---------------+  |
-|         |                                |                               |        |
-|         +--------------------------------+-------------------------------+        |
-|                                          |                                        |
-|                                          v                                        |
-|  +-----------------------------------------------------------------------------+  |
-|  | Persistent H2 File Database (jdbc:h2:file:./data/coldchaindb)               |  |
-|  |   - TelemetryLog (rfidUid, batchId, temp, humidity, status, txHash, etc.)   |  |
-|  |   - ProductBatch (batchId, boundRfidUid, currentHub, custodyStep, tampered) |  |
-|  +-----------------------------------------------------------------------------+  |
-|                                          |                                        |
-|                                          v                                        |
-|  +-----------------------------------------------------------------------------+  |
-|  | Real-Time Corporate Light Dashboard (Thymeleaf, Slate Theme, Live Polling)  |  |
-|  +-----------------------------------------------------------------------------+  |
-+-----------------------------------------------------------------------------------+
+`timestamp` is optional (accepts ISO-8601 offset/local strings or epoch ms/seconds).
+
+Returns:
+```json
+{
+  "success": true,
+  "valid": true,
+  "rfidValidity": "VALID",
+  "buzzer": false,
+  "led": "GREEN",
+  "verificationStatus": "AUTHENTIC_VERIFIED",
+  "txHash": "0x...",
+  "ledgerStatus": "EVM_STANDBY_OFFLINE",
+  "rfidUid": "2AF52B07",
+  "batchId": "VAX-B4920-COVID19",
+  "locationName": "Distributor Hub (College)",
+  "temperature": 4.5,
+  "humidity": 45.2,
+  "thresholdMin": 2.0,
+  "thresholdMax": 8.0,
+  "temperatureBreached": false,
+  "breachCount": 0,
+  "totalBreachSeconds": 0,
+  "totalBreachFormatted": "0s",
+  "activeBreach": false,
+  "message": "VALID RFID VERIFIED: ...",
+  "timestamp": "2026-12-22T22:30:00",
+  "timestampEpochMs": 1797958800000
+}
 ```
 
----
+### `GET /api/telemetry/latest`
+Optional `?rfidUid=` or `?batchId=` filter. Returns the latest reading enriched with `serverTimeEpochMs`, `timestampEpochMs`, `rfidValidity`, `valid`, `temperatureBreached`, `breachCount`, `totalBreachSeconds`, `activeBreach`.
 
-## 🚀 Key Functional Capabilities
+### `GET /api/telemetry/history?limit=60`
+Rolling history ordered newest-first (`limit` clamped `1..500`, optional `?rfidUid=` / `?batchId=` filter).
 
-### 1. Data Models & H2 Database Persistence
-- **H2 File Location**: `jdbc:h2:file:./data/coldchaindb`
-- **H2 Console**: Accessible at `http://localhost:8080/h2-console`
-- **TelemetryLog Entity**:
-  - `rfidUid`: Scanned RFID Tag UID (String)
-  - `batchId`: Pharmaceutical Batch ID (String)
-  - `temperature`: Temperature in °C (Double)
-  - `humidity`: Relative Humidity in % (Double)
-  - `locationName`: Current Hub ("Manufacturer Hub", "Distributor Hub (College)", "Consumer Hospital")
-  - `latitude` & `longitude`: Geolocation coordinates
-  - `verificationStatus`: `AUTHENTIC_VERIFIED`, `UNAUTHORIZED_TAG_BREACH`, `THERMAL_BREACH`
-  - `txHash`: Web3j Keccak-256 64-hex deterministic cryptographic seal (`0x...`)
-  - `timestamp`: Event recorded timestamp (LocalDateTime)
-  - `buzzerActive` & `ledColor`: Actuator state record
+### `GET /api/rfid/{rfidUid}/summary`
+Returns:
+- `validityStatus` (`VALID` / `INVALID` / `TAMPER`), `valid`
+- Custody & latest blockchain/ledger fields (`latestTxHash`, `ledgerStatus`, `evmConnected`, `evmVersion`, `recentLedgerEntries`)
+- Temperature breach rollup (`breachCount`, `totalBreachSeconds`, `totalBreachFormatted`, `activeBreach`)
+- Individual `breachIntervals` (`startTime`, `endTime`, `durationSeconds`, `durationFormatted`, `peakTemperature`, `minRecordedTemperature`, `maxRecordedTemperature`, `readingCount`, `active`, `txHash`)
 
-### 2. RFID Tag Binding & Multi-Hub Custody Validation
-- **Authorized Tag Binding**: Configured via `pharmatrace.rfid.authorized-uids`. Specifically registered physical tags:
-  - **Tag 1 (Authorized Primary)**: `306F4D53`
-  - **Tag 2 (Authorized / Team Member)**: `21801466`
-  - Legacy test tags: `TAG-A-04E19C82`, `04:A2:8B:E1:9C:20:80`, `CARD-A-01`
-- **Multi-Hub Custody Sequence**:
-  1. `Manufacturer Hub` (Origin Pharma Plant)
-  2. `Distributor Hub (College)` (Regional Cold-Storage & College Logistics)
-  3. `Consumer Hospital` (Destination Clinical Dispensary)
-- **Actuator Directives Returned to Hardware**:
-  - **Authorized Scan + Safe Temperature (2.0°C – 8.0°C)**:
-    - Status: `AUTHENTIC_VERIFIED`
-    - `"buzzer": false`, `"led": "GREEN"`
-    - Custody state advances smoothly across the 3 hubs.
-  - **Unauthorized Scan (Card B / Unknown UID)**:
-    - Status: `UNAUTHORIZED_TAG_BREACH`
-    - `"buzzer": true`, `"led": "RED"` (Instructs hardware to sound active alarm buzzer and illuminate red LED)
-    - Batch marked `tampered = true`, alert banner flashes red on dashboard.
-  - **Authorized Scan + Temperature Excursion (<2.0°C or >8.0°C)**:
-    - Status: `THERMAL_BREACH`
-    - `"buzzer": true`, `"led": "AMBER"` (Warning alert for temperature excursion)
-
-### 3. Blockchain Notarization & Automatic EVM Standby Fallback
-- **Web3j Keccak-256 Cryptographic Hash**: Every telemetry event is cryptographically sealed into `txHash` by computing the Keccak-256 digest over the canonical payload:
-  `${batchId}|${rfidUid}|${temperature}|${humidity}|${locationName}|${status}|${timestamp}`
-- **Automatic EVM Standby Fallback**:
-  - At startup and runtime, the system probes the configured EVM RPC URL (`http://127.0.0.1:8545`).
-  - If unreachable or no active blockchain subscription exists, the service seamlessly operates in **EVM Standby Mode**.
-  - All hashes are deterministically generated and notarized offline with zero downtime and zero RPC costs.
-
-### 4. Modern Corporate Light Theme Dashboard (`/`)
-- Enterprise palette: Slate background (`#f8fafc`), white card containers (`#ffffff`), subtle slate borders (`#e2e8f0`).
-- **Real-Time Visual Cards**:
-  - **Active Product Batch & Bound RFID UID**: Product details, bound tag, copy buttons.
-  - **Live DHT22 Telemetry**: Temperature readout with dynamic safe-zone gauge (2.0°C – 8.0°C WHO bracket) and relative humidity.
-  - **3-Hub Transit Stepper**: Visual progress tracker showing completed, active, and upcoming hubs.
-  - **RFID Verification Banner**: Real-time verdict (Green authentic, flashing Red security tamper breach, Amber thermal alert).
-  - **Blockchain Ledger**: Latest Keccak-256 transaction hash with quick copy.
-  - **Hardware Simulation & Test Rig**: Quick-action simulation buttons to test Hub 1, Hub 2, Hub 3, Card B tamper breaches, and thermal excursions directly from the browser.
-  - **Immutable Audit Trail Table**: Complete chronological event log with timestamps, hub locations, verdict badges, actuator states, and transaction hashes.
+### Utility & Batch Endpoints
+- `GET /api/health` — Hosting liveness check
+- `GET /api/config` — Active frontend runtime config (no hardcoded URLs/thresholds)
+- `GET /api/telemetry/stats` — Aggregate logs, breaches, ledger status
+- `GET /api/batch/active`, `POST /api/batch/reset`, `GET /api/batch/authorized-tags`
 
 ---
 
-## 🛠️ REST API Specification
+## Dashboard Views
 
-### 1. Hardware Telemetry Ingestion
-- **Endpoint**: `POST /api/telemetry`
-- **Request Body**:
-  ```json
-  {
-    "rfidUid": "306F4D53",
-    "batchId": "VAX-B4920-COVID19",
-    "temperature": 4.5,
-    "humidity": 45.2,
-    "locationName": "Distributor Hub (College)"
-  }
-  ```
-- **Response**:
-  ```json
-  {
-    "success": true,
-    "buzzer": false,
-    "led": "GREEN",
-    "verificationStatus": "AUTHENTIC_VERIFIED",
-    "txHash": "0x586c4bb5758485d711e22725b0f663880b39feaadecf6b5f2a19bf7d44a1c0be",
-    "batchId": "VAX-B4920-COVID19",
-    "locationName": "Distributor Hub (College)",
-    "message": "AUTHENTIC RFID VERIFIED: Tag 1 (Authorized Primary) [306F4D53] custody validated at Distributor Hub (College). Cold-chain safe at 4.5°C.",
-    "timestamp": "2026-11-02T17:20:29.443526"
-  }
-  ```
-
-### 2. Retrieve Latest Telemetry
-- **Endpoint**: `GET /api/telemetry/latest`
-
-### 3. Retrieve Telemetry History
-- **Endpoint**: `GET /api/telemetry/history`
-
-### 4. System Telemetry & EVM Stats
-- **Endpoint**: `GET /api/telemetry/stats`
-
-### 5. Active Batch Custody
-- **Endpoint**: `GET /api/batch/active`
-
-### 6. Reset Batch Custody (For Demo Runs)
-- **Endpoint**: `POST /api/batch/reset?batchId=VAX-B4920-COVID19`
+1. **Overview & Audit**: Verification banner, batch/RFID card, DHT22 gauge, 3-hub stepper, Keccak-256 ledger card, simulation rig, and immutable audit table.
+2. **Live Temperature (2s)**: Dedicated real-time view polling every `2000ms` with Pause/Resume, tab-visibility guard, `AbortController` overlap/timeout protection, `LIVE` / `STALE` / `DISCONNECTED` / `PAUSED` badge, HTML5 Canvas rolling chart (last 60 readings + safe band + hover tooltip), and rolling table.
+3. **RFID Lookup & Breaches**: Search or tap any UID to view `VALID` / `INVALID` / `TAMPER` verdict badge, latest Keccak-256 ledger values, breach count, total duration out of threshold, and every breach window.
 
 ---
 
-## 🏃 Running the Application
+## ESP32 Firmware (`firmware/`)
 
-### Prerequisites:
-- Java 17+ (Eclipse Temurin 17 installed)
-- Maven 3.9+ (or `./mvnw` included in the root directory)
+- [`firmware/esp32_pharmatrace_node.ino`](firmware/esp32_pharmatrace_node.ino) — Hosted HTTPS (`WiFiClientSecure` + `ROOT_CA_CERT`), non-blocking Wi-Fi auto-reconnect, exact uppercase hex MFRC522 UID formatting, full HTTP/JSON error logging to Serial, non-blocking 2000ms DHT22 threshold check with offline breach tracking, and `millis()`-driven buzzer/LED state machine.
+- [`firmware/platformio.ini`](firmware/platformio.ini) — Ready-to-build PlatformIO configuration.
 
-### Start Command:
+### Running Locally
 ```bash
+./mvnw test-compile
 ./mvnw spring-boot:run
 ```
-
-Once started, open your browser at:
-- **Dashboard**: `http://localhost:8080/`
-- **H2 Web Console**: `http://localhost:8080/h2-console` (JDBC URL: `jdbc:h2:file:./data/coldchaindb`, User: `sa`, Password: blank)

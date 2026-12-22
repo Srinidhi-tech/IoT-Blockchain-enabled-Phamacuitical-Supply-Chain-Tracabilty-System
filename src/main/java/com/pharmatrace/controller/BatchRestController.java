@@ -6,7 +6,7 @@ import com.pharmatrace.service.BatchCustodyService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -15,7 +15,6 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/batch")
-@CrossOrigin(origins = "*")
 public class BatchRestController {
 
     private final BatchCustodyService custodyService;
@@ -26,37 +25,30 @@ public class BatchRestController {
         this.properties = properties;
     }
 
-    /**
-     * Retrieves the active pharmaceutical batch custody record.
-     */
     @GetMapping("/active")
     public ResponseEntity<ProductBatch> getActiveBatch(@RequestParam(required = false) String batchId) {
-        ProductBatch batch = custodyService.getActiveBatch(batchId);
-        return ResponseEntity.ok(batch);
+        return ResponseEntity.ok(custodyService.getActiveBatch(batchId));
     }
 
-    /**
-     * Resets the active batch to Manufacturer Hub and clears tamper flags (for testing/demo runs).
-     */
     @PostMapping("/reset")
     public ResponseEntity<ProductBatch> resetBatch(@RequestParam(required = false) String batchId) {
         String idToReset = (batchId != null && !batchId.trim().isEmpty())
                 ? batchId.trim()
                 : properties.getDefaultBatchId();
-        ProductBatch resetBatch = custodyService.resetBatch(idToReset);
-        return ResponseEntity.ok(resetBatch);
+        return ResponseEntity.ok(custodyService.resetBatch(idToReset));
     }
 
-    /**
-     * Returns list of registered authorized RFID Tag UIDs.
-     */
     @GetMapping("/authorized-tags")
     public ResponseEntity<Map<String, Object>> getAuthorizedTags() {
-        Map<String, Object> data = new HashMap<>();
-        data.put("authorizedUids", properties.getRfid().getAuthorizedUids());
-        data.put("primaryAuthorizedUid", "2AF52B07");
-        data.put("tag1", "2AF52B07");
-        data.put("tag2", "659A1707");
+        List<String> auth = properties.getRfid().getAuthorizedUids();
+        String primary = custodyService.getPrimaryAuthorizedUid();
+        String secondary = auth.size() > 1 ? custodyService.normalizeRfid(auth.get(1)) : "";
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("authorizedUids", auth);
+        data.put("primaryAuthorizedUid", primary);
+        data.put("tag1", primary);
+        data.put("tag2", secondary);
         data.put("defaultBatchId", properties.getDefaultBatchId());
         data.put("hubs", BatchCustodyService.HUBS);
         return ResponseEntity.ok(data);

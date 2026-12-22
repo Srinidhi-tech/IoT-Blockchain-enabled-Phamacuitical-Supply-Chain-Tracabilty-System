@@ -11,6 +11,10 @@ import java.util.List;
 @ConfigurationProperties(prefix = "pharmatrace")
 public class PharmaTraceProperties {
 
+    private String apiBaseUrl = "";
+    private Cors cors = new Cors();
+    private Long pollIntervalMs = 2000L;
+    private Integer staleAfterSeconds = 8;
     private Rfid rfid = new Rfid();
     private String defaultBatchId = "VAX-B4920-COVID19";
     private String defaultProductName = "mRNA-1273 Specialized Vaccine (Cold-Chain Grade)";
@@ -18,10 +22,23 @@ public class PharmaTraceProperties {
     private Humidity humidity = new Humidity();
     private Blockchain blockchain = new Blockchain();
 
+    public static class Cors {
+        private List<String> allowedOrigins = new ArrayList<>(List.of("*"));
+
+        public List<String> getAllowedOrigins() {
+            return allowedOrigins;
+        }
+
+        public void setAllowedOrigins(List<String> allowedOrigins) {
+            this.allowedOrigins = allowedOrigins;
+        }
+    }
+
     public static class Rfid {
         private List<String> authorizedUids = new ArrayList<>(Arrays.asList(
                 "2AF52B07", "659A1707"
         ));
+        private List<String> tamperUids = new ArrayList<>();
 
         public List<String> getAuthorizedUids() {
             return authorizedUids;
@@ -29,6 +46,14 @@ public class PharmaTraceProperties {
 
         public void setAuthorizedUids(List<String> authorizedUids) {
             this.authorizedUids = authorizedUids;
+        }
+
+        public List<String> getTamperUids() {
+            return tamperUids;
+        }
+
+        public void setTamperUids(List<String> tamperUids) {
+            this.tamperUids = tamperUids;
         }
     }
 
@@ -75,9 +100,10 @@ public class PharmaTraceProperties {
     }
 
     public static class Blockchain {
-        private String rpcUrl = "http://127.0.0.1:8545";
+        // Empty by default so hosted environments do not dial localhost RPC
+        private String rpcUrl = "";
         private Long chainId = 1337L;
-        private Integer connectTimeoutMs = 800;
+        private Integer connectTimeoutMs = 1200;
 
         public String getRpcUrl() {
             return rpcUrl;
@@ -102,6 +128,38 @@ public class PharmaTraceProperties {
         public void setConnectTimeoutMs(Integer connectTimeoutMs) {
             this.connectTimeoutMs = connectTimeoutMs;
         }
+    }
+
+    public String getApiBaseUrl() {
+        return apiBaseUrl != null ? apiBaseUrl.trim() : "";
+    }
+
+    public void setApiBaseUrl(String apiBaseUrl) {
+        this.apiBaseUrl = apiBaseUrl;
+    }
+
+    public Cors getCors() {
+        return cors;
+    }
+
+    public void setCors(Cors cors) {
+        this.cors = cors;
+    }
+
+    public Long getPollIntervalMs() {
+        return pollIntervalMs != null ? pollIntervalMs : 2000L;
+    }
+
+    public void setPollIntervalMs(Long pollIntervalMs) {
+        this.pollIntervalMs = pollIntervalMs;
+    }
+
+    public Integer getStaleAfterSeconds() {
+        return staleAfterSeconds != null ? staleAfterSeconds : 8;
+    }
+
+    public void setStaleAfterSeconds(Integer staleAfterSeconds) {
+        this.staleAfterSeconds = staleAfterSeconds;
     }
 
     public Rfid getRfid() {

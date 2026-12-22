@@ -1,7 +1,9 @@
 package com.pharmatrace.model;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 /**
  * Entity representing an ingested IoT telemetry and RFID custody record.
@@ -9,6 +11,7 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "telemetry_logs", indexes = {
     @Index(name = "idx_batch_id", columnList = "batchId"),
+    @Index(name = "idx_rfid_uid", columnList = "rfidUid"),
     @Index(name = "idx_timestamp", columnList = "timestamp"),
     @Index(name = "idx_status", columnList = "verificationStatus")
 })
@@ -43,8 +46,24 @@ public class TelemetryLog {
     @Column(nullable = false, length = 50)
     private VerificationStatus verificationStatus;
 
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private RfidValidityStatus rfidValidity;
+
+    @Column
+    private Boolean temperatureBreached = false;
+
+    @Column
+    private Double thresholdMin;
+
+    @Column
+    private Double thresholdMax;
+
     @Column(nullable = false, length = 100)
     private String txHash;
+
+    @Column(length = 40)
+    private String ledgerStatus = "EVM_STANDBY_OFFLINE";
 
     @Column(nullable = false)
     private LocalDateTime timestamp;
@@ -74,6 +93,25 @@ public class TelemetryLog {
         this.verificationStatus = verificationStatus;
         this.txHash = txHash;
         this.timestamp = timestamp;
+    }
+
+    @Transient
+    @JsonProperty("timestampEpochMs")
+    public Long getTimestampEpochMs() {
+        if (timestamp == null) {
+            return null;
+        }
+        return timestamp.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+    }
+
+    @Transient
+    @JsonProperty("valid")
+    public boolean isValid() {
+        if (rfidValidity != null) {
+            return rfidValidity == RfidValidityStatus.VALID;
+        }
+        // Fallback for legacy rows persisted before rfidValidity column existed
+        return verificationStatus != VerificationStatus.UNAUTHORIZED_TAG_BREACH;
     }
 
     public Long getId() {
@@ -148,12 +186,60 @@ public class TelemetryLog {
         this.verificationStatus = verificationStatus;
     }
 
+    public RfidValidityStatus getRfidValidity() {
+        if (rfidValidity != null) {
+            return rfidValidity;
+        }
+        return verificationStatus == VerificationStatus.UNAUTHORIZED_TAG_BREACH
+                ? RfidValidityStatus.TAMPER
+                : RfidValidityStatus.VALID;
+    }
+
+    public void setRfidValidity(RfidValidityStatus rfidValidity) {
+        this.rfidValidity = rfidValidity;
+    }
+
+    public Boolean getTemperatureBreached() {
+        if (Boolean.TRUE.equals(temperatureBreached)) {
+            return true;
+        }
+        return verificationStatus == VerificationStatus.THERMAL_BREACH;
+    }
+
+    public void setTemperatureBreached(Boolean temperatureBreached) {
+        this.temperatureBreached = temperatureBreached;
+    }
+
+    public Double getThresholdMin() {
+        return thresholdMin;
+    }
+
+    public void setThresholdMin(Double thresholdMin) {
+        this.thresholdMin = thresholdMin;
+    }
+
+    public Double getThresholdMax() {
+        return thresholdMax;
+    }
+
+    public void setThresholdMax(Double thresholdMax) {
+        this.thresholdMax = thresholdMax;
+    }
+
     public String getTxHash() {
         return txHash;
     }
 
     public void setTxHash(String txHash) {
         this.txHash = txHash;
+    }
+
+    public String getLedgerStatus() {
+        return ledgerStatus != null ? ledgerStatus : "EVM_STANDBY_OFFLINE";
+    }
+
+    public void setLedgerStatus(String ledgerStatus) {
+        this.ledgerStatus = ledgerStatus;
     }
 
     public LocalDateTime getTimestamp() {

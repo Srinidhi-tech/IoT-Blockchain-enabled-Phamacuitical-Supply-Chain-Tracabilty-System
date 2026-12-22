@@ -2,6 +2,7 @@ package com.pharmatrace.service;
 
 import com.pharmatrace.config.PharmaTraceProperties;
 import com.pharmatrace.model.ProductBatch;
+import com.pharmatrace.model.RfidValidityStatus;
 import com.pharmatrace.model.VerificationStatus;
 import com.pharmatrace.repository.ProductBatchRepository;
 import jakarta.annotation.PostConstruct;
@@ -13,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 @Service
 public class BatchCustodyService {
@@ -29,6 +31,8 @@ public class BatchCustodyService {
             HUB_CONSUMER
     );
 
+    private static final Pattern HEX_UID_PATTERN = Pattern.compile("^[A-F0-9]{4,20}$");
+
     private final ProductBatchRepository batchRepository;
     private final PharmaTraceProperties properties;
 
@@ -42,9 +46,7 @@ public class BatchCustodyService {
     public void init() {
         String defaultBatchId = properties.getDefaultBatchId();
         Optional<ProductBatch> existing = batchRepository.findByBatchId(defaultBatchId);
-        String primaryRfid = properties.getRfid().getAuthorizedUids().isEmpty()
-                ? "2AF52B07"
-                : properties.getRfid().getAuthorizedUids().get(0);
+        String primaryRfid = getPrimaryAuthorizedUid();
 
         if (existing.isEmpty()) {
             ProductBatch batch = new ProductBatch(
@@ -61,12 +63,21 @@ public class BatchCustodyService {
             log.info("Initialized default pharmaceutical product batch: {} (Primary RFID: {})", defaultBatchId, primaryRfid);
         } else {
             ProductBatch batch = existing.get();
-            // Synchronize batch bound RFID to the new primary authorized tag
-            batch.setBoundRfidUid(primaryRfid);
-            batchRepository.save(batch);
-            log.info("Updated batch bound RFID UID to registered Tag 1: {}", primaryRfid);
+            if (!primaryRfid.equalsIgnoreCase(batch.getBoundRfidUid())) {
+                batch.setBoundRfidUid(primaryRfid);
+                batchRepository.save(batch);
+                log.info("Synchronized batch bound RFID UID to primary authorized tag: {}", primaryRfid);
+            }
         }
-        log.info("Strictly registered authorized RFID tags: Tag 1 (2AF52B07), Tag 2 (659A1707)");
+        log.info("Configured authorized RFID tags: {}", properties.getRfid().getAuthorizedUids());
+    }
+
+    public String getPrimaryAuthorizedUid() {
+        List<String> authList = properties.getRfid().getAuthorizedUids();
+        if (authList == null || authList.isEmpty()) {
+            return "2AF52B07";
+        }
+        return normalizeRfid(authList.get(0));
     }
 
     public ProductBatch getActiveBatch(String batchId) {
@@ -83,7 +94,7 @@ public class BatchCustodyService {
                     ProductBatch batch = new ProductBatch(
                             properties.getDefaultBatchId(),
                             properties.getDefaultProductName(),
-                            properties.getRfid().getAuthorizedUids().get(0),
+                            getPrimaryAuthorizedUid(),
                             HUB_MANUFACTURER,
                             1
                     );
@@ -92,52 +103,83 @@ public class BatchCustodyService {
     }
 
     /**
-     * Determines whether an RFID UID is authorized for the given batch or system-wide.
-     * Strictly recognizes Tag 1 (2AF52B07) and Tag 2 (659A1707) as verified transit keys.
-     * Any other UID returns false, triggering the unauthorized/tamper breach alarm.
+     * Classifies an incoming RFID UID strictly as VALID, INVALID, or TAMPER.
+     * - VALID: matches the configured authorized RFID whitelist (default: 2AF52B07, 659A1707).
+     * - TAMPER: explicitly listed in tamper-uids OR is a valid-format unregistered tag presented
+     *           against an active custody batch (suspected card swap / clone attempt).
+     * - INVALID: empty or malformed UID format that does not conform to hex tag formatting.
      */
-    public boolean isRfidAuthorized(String rfidUid, ProductBatch batch) {
-        if (rfidUid == null || rfidUid.trim().isEmpty()) {
-            return false;
+    public RfidValidityStatus classifyRfid(String rfidUid, boolean hasActiveCustodyContext) {
+        String normalized = normalizeRfid(rfidUid);
+        if (normalized.isEmpty()) {
+            return RfidValidityStatus.INVALID;
         }
 
-        String normalizedIncoming = normalizeRfid(rfidUid);
-
-        // Strict explicit check for the two authorized physical RFID tags
-        if ("2AF52B07".equalsIgnoreCase(normalizedIncoming) || "659A1707".equalsIgnoreCase(normalizedIncoming)) {
-            return true;
-        }
-
-        // Check against configured system authorized RFID list
-        for (String authorized : properties.getRfid().getAuthorizedUids()) {
-            if (normalizeRfid(authorized).equalsIgnoreCase(normalizedIncoming)) {
-                return true;
+        // Check configured authorized whitelist first
+        if (properties.getRfid().getAuthorizedUids() != null) {
+            for (String authorized : properties.getRfid().getAuthorizedUids()) {
+                if (normalizeRfid(authorized).equalsIgnoreCase(normalized)) {
+                    return RfidValidityStatus.VALID;
+                }
             }
         }
 
-        return false;
+        // Explicit tamper blacklist
+        if (properties.getRfid().getTamperUids() != null) {
+            for (String tamper : properties.getRfid().getTamperUids()) {
+                if (normalizeRfid(tamper).equalsIgnoreCase(normalized)) {
+                    return RfidValidityStatus.TAMPER;
+                }
+            }
+        }
+
+        // Malformed / non-hex identifier
+        if (!HEX_UID_PATTERN.matcher(normalized).matches()) {
+            return RfidValidityStatus.INVALID;
+        }
+
+        // Well-formed unregistered UID presented to a live batch signals possible tag swap / tamper
+        return hasActiveCustodyContext ? RfidValidityStatus.TAMPER : RfidValidityStatus.INVALID;
+    }
+
+    /**
+     * Determines whether an RFID UID is authorized according to the configured whitelist.
+     */
+    public boolean isRfidAuthorized(String rfidUid, ProductBatch batch) {
+        return classifyRfid(rfidUid, batch != null) == RfidValidityStatus.VALID;
     }
 
     /**
      * Returns a human-readable label identifying known authorized tags.
      */
     public String getTagLabel(String rfidUid) {
-        if (rfidUid == null || rfidUid.trim().isEmpty()) {
+        return getTagLabel(rfidUid, false);
+    }
+
+    public String getTagLabel(String rfidUid, boolean hasActiveCustodyContext) {
+        String normalized = normalizeRfid(rfidUid);
+        if (normalized.isEmpty()) {
             return "Empty Tag";
         }
-        String normalized = normalizeRfid(rfidUid);
-        if ("2AF52B07".equalsIgnoreCase(normalized)) {
-            return "Tag 1 (Authorized Primary - 2AF52B07)";
-        } else if ("659A1707".equalsIgnoreCase(normalized)) {
-            return "Tag 2 (Authorized Custodian - 659A1707)";
-        } else if (isRfidAuthorized(rfidUid, null)) {
-            return "Authorized Tag (" + rfidUid + ")";
+        List<String> auth = properties.getRfid().getAuthorizedUids();
+        if (auth != null) {
+            for (int i = 0; i < auth.size(); i++) {
+                if (normalizeRfid(auth.get(i)).equalsIgnoreCase(normalized)) {
+                    String role = (i == 0) ? "Authorized Primary" : "Authorized Custodian";
+                    return String.format("Tag %d (%s - %s)", i + 1, role, normalized);
+                }
+            }
         }
-        return "Unauthorized / Unregistered Tag";
+        RfidValidityStatus status = classifyRfid(rfidUid, hasActiveCustodyContext);
+        return status == RfidValidityStatus.TAMPER
+                ? "Suspected Tamper Tag (" + normalized + ")"
+                : "Unregistered / Invalid Tag (" + normalized + ")";
     }
 
     public String normalizeRfid(String rfid) {
-        if (rfid == null) return "";
+        if (rfid == null) {
+            return "";
+        }
         return rfid.replaceAll("[:\\s\\-_]", "").toUpperCase();
     }
 
@@ -163,15 +205,14 @@ public class BatchCustodyService {
             }
         }
 
-        // Auto-advance step if not at the final hub
-        int currentStep = batch.getCustodyStep() != null ? batch.getCustodyStep() : 1;
-        if (currentStep < 3) {
-            currentStep++;
+        // Preserve current hub on automated polls when no location transition is requested
+        String current = batch.getCurrentHub();
+        if (current != null && !current.isBlank()) {
+            return current;
         }
-        batch.setCustodyStep(currentStep);
-        String hub = HUBS.get(currentStep - 1);
-        batch.setCurrentHub(hub);
-        return hub;
+        batch.setCustodyStep(1);
+        batch.setCurrentHub(HUB_MANUFACTURER);
+        return HUB_MANUFACTURER;
     }
 
     @Transactional
@@ -187,15 +228,15 @@ public class BatchCustodyService {
 
     public double[] getHubCoordinates(String locationName) {
         if (locationName == null) {
-            return new double[]{37.7749, -122.4194}; // Default to Manufacturer
+            return new double[]{37.7749, -122.4194};
         }
         String lower = locationName.toLowerCase();
         if (lower.contains("distributor") || lower.contains("college")) {
-            return new double[]{37.5485, -122.3186}; // Distributor Hub (College)
+            return new double[]{37.5485, -122.3186};
         } else if (lower.contains("consumer") || lower.contains("hospital")) {
-            return new double[]{37.3382, -121.8863}; // Consumer Hospital
+            return new double[]{37.3382, -121.8863};
         } else {
-            return new double[]{37.7749, -122.4194}; // Manufacturer Hub
+            return new double[]{37.7749, -122.4194};
         }
     }
 }
