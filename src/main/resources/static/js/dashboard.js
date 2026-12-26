@@ -1035,7 +1035,7 @@ function simulateAuthorizedScan(rfidUid, hubName, temp, humidity) {
 function simulateUnauthorizedScan() {
     const batchId = document.getElementById("batch-id-val")?.textContent?.trim() || PHARMA_CONFIG.defaultBatchId;
     return sendTelemetryPayload({
-        rfidUid: "DEADBEEF",
+        rfidUid: "TAMPER99",
         batchId,
         temperature: 4.8,
         humidity: 48.0,

@@ -80,7 +80,7 @@ class PharmaTraceApplicationTests {
     void testIngestTelemetryUnauthorized() throws Exception {
         String payload = """
                 {
-                    "rfidUid": "DEADBEEF",
+                    "rfidUid": "TAMPER99",
                     "batchId": "VAX-B4920-COVID19",
                     "temperature": 4.5,
                     "humidity": 45.0,

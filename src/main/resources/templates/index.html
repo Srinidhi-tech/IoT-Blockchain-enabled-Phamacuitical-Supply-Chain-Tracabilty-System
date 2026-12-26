@@ -283,7 +283,7 @@
                         <span>&#127973;</span> Hub 3 Delivery (3.8°C)
                     </button>
                     <button class="btn btn-outline-red" onclick="simulateUnauthorizedScan()">
-                        <span>&#128680;</span> Tamper Tag (DEADBEEF)
+                        <span>&#128680;</span> Tamper Tag (TAMPER99)
                     </button>
                     <button class="btn btn-outline-amber" onclick="simulateThermalExcursion()">
                         <span>&#9888;&#65039;</span> Thermal Breach (11.4°C)
@@ -299,7 +299,7 @@
                         <input type="text" id="form-rfid-uid" class="form-control" th:value="${primaryRfid}" list="registered-uids-list" required>
                         <datalist id="registered-uids-list">
                             <option th:each="uid : ${authorizedUids}" th:value="${uid}">Authorized Tag</option>
-                            <option value="DEADBEEF">Unknown Hex Tag (TAMPER)</option>
+                            <option value="TAMPER99">Tamper Test Tag (TAMPER)</option>
                             <option value="BAD!UID">Malformed UID (INVALID)</option>
                         </datalist>
                     </div>
@@ -551,7 +551,7 @@ curl -X POST https://your-pharmatrace-backend.example.com/api/telemetry \
                 <div class="chip-row">
                     <span>Quick lookup:</span>
                     <button type="button" class="rfid-chip" th:each="uid : ${authorizedUids}" th:text="${uid}" th:attr="onclick=|inspectRfid('${uid}')|">2AF52B07</button>
-                    <button type="button" class="rfid-chip" style="color:#b91c1c; border-color:#fecaca; background:#fef2f2;" onclick="inspectRfid('DEADBEEF')">DEADBEEF (tamper test)</button>
+                    <button type="button" class="rfid-chip" style="color:#b91c1c; border-color:#fecaca; background:#fef2f2;" onclick="inspectRfid('TAMPER99')">TAMPER99 (tamper test)</button>
                     <button type="button" class="rfid-chip" style="color:#92400e; border-color:#fde68a; background:#fffbeb;" onclick="inspectRfid('BAD!UID')">BAD!UID (invalid test)</button>
                 </div>
             </section>

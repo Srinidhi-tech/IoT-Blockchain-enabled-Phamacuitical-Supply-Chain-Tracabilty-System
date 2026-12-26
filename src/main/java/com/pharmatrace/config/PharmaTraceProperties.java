@@ -38,7 +38,7 @@ public class PharmaTraceProperties {
         private List<String> authorizedUids = new ArrayList<>(Arrays.asList(
                 "2AF52B07", "659A1707"
         ));
-        private List<String> tamperUids = new ArrayList<>();
+        private List<String> tamperUids = new ArrayList<>(List.of("TAMPER99"));
 
         public List<String> getAuthorizedUids() {
             return authorizedUids;

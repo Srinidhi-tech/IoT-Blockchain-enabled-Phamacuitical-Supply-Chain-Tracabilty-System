@@ -89,10 +89,10 @@ class TelemetryServiceTests {
     }
 
     @Test
-    @DisplayName("Unknown hex UID: Classified as TAMPER, buzzer=true, led=RED, batch marked tampered")
-    void testUnknownHexUidTriggersTamperBreach() {
+    @DisplayName("Tamper test UID (TAMPER99): Classified as TAMPER, buzzer=true, led=RED, batch marked tampered")
+    void testTamperUidTriggersTamperBreach() {
         TelemetryRequest request = new TelemetryRequest(
-                "DEADBEEF", "VAX-B4920-COVID19", 4.5, 45.0, "Distributor Hub (College)"
+                "TAMPER99", "VAX-B4920-COVID19", 4.5, 45.0, "Distributor Hub (College)"
         );
 
         HardwareResponse response = telemetryService.processTelemetry(request);
